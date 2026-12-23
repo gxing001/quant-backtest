@@ -1,0 +1,126 @@
+"""内置策略：每个策略 = 参数定义 + 信号函数(df, params) -> (buy, sell, overlays, subplots)。
+
+overlays: 画在主图上的线 {名称: Series}；subplots: 副图指标 {名称: {线名: Series}}。
+"""
+import pandas as pd
+
+from . import indicators as ind
+
+
+def ma_cross(df, p):
+    fast = ind.ema(df["close"], p["快线周期"]) if p["均线类型"] == "EMA" else ind.sma(df["close"], p["快线周期"])
+    slow = ind.ema(df["close"], p["慢线周期"]) if p["均线类型"] == "EMA" else ind.sma(df["close"], p["慢线周期"])
+    return (ind.crossover(fast, slow), ind.crossunder(fast, slow),
+            {f"{p['均线类型']}{p['快线周期']}": fast, f"{p['均线类型']}{p['慢线周期']}": slow}, {})
+
+
+def macd_cross(df, p):
+    line, sig, hist = ind.macd(df["close"], p["快线"], p["慢线"], p["信号线"])
+    buy = ind.crossover(line, sig)
+    if p["零轴上方才买"]:
+        buy = buy & (line > 0)
+    return buy, ind.crossunder(line, sig), {}, {"MACD": {"DIF": line, "DEA": sig, "柱": hist}}
+
+
+def rsi_revert(df, p):
+    r = ind.rsi(df["close"], p["周期"])
+    buy = ind.crossover(r, p["超卖线"])
+    sell = ind.crossunder(r, p["超买线"])
+    return buy, sell, {}, {"RSI": {"RSI": r}}
+
+
+def bollinger_revert(df, p):
+    up, mid, lo = ind.bollinger(df["close"], p["周期"], p["倍数"])
+    buy = ind.crossover(df["close"], lo)
+    sell = ind.crossover(df["close"], mid)
+    return buy, sell, {"布林上轨": up, "布林中轨": mid, "布林下轨": lo}, {}
+
+
+def supertrend_follow(df, p):
+    st, direction = ind.supertrend(df, p["ATR周期"], p["倍数"])
+    buy = (direction == 1) & (direction.shift(1) == -1)
+    sell = (direction == -1) & (direction.shift(1) == 1)
+    return buy, sell, {"Supertrend": st}, {}
+
+
+def kdj_cross(df, p):
+    k, d, j = ind.stochastic(df, p["周期"], 3, 3)
+    buy = ind.crossover(k, d) & (k < p["低位上限"])
+    sell = ind.crossunder(k, d) & (k > p["高位下限"])
+    return buy, sell, {}, {"KDJ": {"K": k, "D": d, "J": j}}
+
+
+def donchian_break(df, p):
+    hi = df["high"].shift(1).rolling(p["突破周期"]).max()
+    lo = df["low"].shift(1).rolling(p["离场周期"]).min()
+    buy = df["close"] > hi
+    sell = df["close"] < lo
+    return buy, sell, {"唐奇安上轨": hi, "唐奇安下轨": lo}, {}
+
+
+def combo_trend_rsi(df, p):
+    """趋势过滤 + RSI 回调：EMA 多头排列时 RSI 上穿超卖线买入，跌破慢线卖出。"""
+    fast = ind.ema(df["close"], p["快线周期"])
+    slow = ind.ema(df["close"], p["慢线周期"])
+    r = ind.rsi(df["close"], 14)
+    buy = ind.crossover(r, p["RSI买入线"]) & (fast > slow)
+    sell = ind.crossunder(df["close"], slow)
+    return buy, sell, {f"EMA{p['快线周期']}": fast, f"EMA{p['慢线周期']}": slow}, {"RSI": {"RSI": r}}
+
+
+# 参数定义: (默认值, 最小, 最大, 步长) 或 (默认值, [选项])
+STRATEGIES = {
+    "均线金叉": (ma_cross, {"均线类型": ("EMA", ["EMA", "SMA"]),
+                            "快线周期": (5, 2, 120, 1), "慢线周期": (20, 5, 250, 1)}),
+    "MACD金叉": (macd_cross, {"快线": (12, 2, 60, 1), "慢线": (26, 5, 120, 1),
+                              "信号线": (9, 2, 60, 1), "零轴上方才买": (False, [False, True])}),
+    "RSI超卖反弹": (rsi_revert, {"周期": (14, 2, 60, 1),
+                                 "超卖线": (30, 5, 50, 1), "超买线": (70, 50, 95, 1)}),
+    "布林带回归": (bollinger_revert, {"周期": (20, 5, 120, 1), "倍数": (2.0, 0.5, 4.0, 0.1)}),
+    "Supertrend趋势": (supertrend_follow, {"ATR周期": (10, 2, 60, 1), "倍数": (3.0, 0.5, 8.0, 0.1)}),
+    "KDJ金叉": (kdj_cross, {"周期": (9, 3, 60, 1),
+                            "低位上限": (30, 10, 60, 1), "高位下限": (70, 40, 90, 1)}),
+    "唐奇安突破": (donchian_break, {"突破周期": (20, 5, 120, 1), "离场周期": (10, 3, 120, 1)}),
+    "趋势+RSI回调": (combo_trend_rsi, {"快线周期": (20, 5, 120, 1),
+                                        "慢线周期": (60, 10, 250, 1), "RSI买入线": (40, 10, 60, 1)}),
+}
+
+
+def macd_rsi_bb_kdj(df, p):
+    """四指标共振：MACD/RSI/布林/KDJ 打分，达到买入分买、达到卖出分卖。
+
+    买入分（各1分）：MACD金叉或DIF>DEA且柱放大；RSI上穿超卖线或低于50回升；
+    收盘站回布林下轨上方；KDJ低位金叉。
+    卖出分（各1分）：MACD死叉；RSI下穿超买线；收盘触布林上轨；KDJ高位死叉。
+    """
+    line, sig, hist = ind.macd(df["close"], 12, 26, 9)
+    r = ind.rsi(df["close"], 14)
+    up, mid, lo = ind.bollinger(df["close"], 20, 2.0)
+    k, d, j = ind.stochastic(df, 9, 3, 3)
+
+    buy_score = (
+        (ind.crossover(line, sig) | ((line > sig) & (hist > hist.shift(1)))).astype(int)
+        + (ind.crossover(r, p["RSI超卖线"]) | ((r < 50) & (r > r.shift(1)))).astype(int)
+        + ind.crossover(df["close"], lo).astype(int)
+        + (ind.crossover(k, d) & (k < 50)).astype(int)
+    )
+    sell_score = (
+        ind.crossunder(line, sig).astype(int)
+        + ind.crossunder(r, p["RSI超买线"]).astype(int)
+        + (df["close"] >= up).astype(int)
+        + (ind.crossunder(k, d) & (k > 50)).astype(int)
+    )
+    buy = buy_score >= p["买入共振分"]
+    sell = sell_score >= p["卖出共振分"]
+    overlays = {"布林上轨": up, "布林中轨": mid, "布林下轨": lo}
+    subplots = {
+        "MACD": {"DIF": line, "DEA": sig, "柱": hist},
+        "RSI": {"RSI": r},
+        "KDJ": {"K": k, "D": d, "J": j},
+    }
+    return buy, sell, overlays, subplots
+
+
+STRATEGIES["MACD+RSI+布林+KDJ共振"] = (macd_rsi_bb_kdj, {
+    "买入共振分": (3, 1, 4, 1), "卖出共振分": (2, 1, 4, 1),
+    "RSI超卖线": (30, 5, 50, 1), "RSI超买线": (70, 50, 95, 1)})
