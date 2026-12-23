@@ -22,7 +22,8 @@ from matplotlib.patches import Rectangle
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from quant import data as qdata
 from quant.engine import run_backtest
-from quant.strategies import STRATEGIES
+from quant.strategies import SPECIAL_STRATEGIES, STRATEGIES
+from quant.grid import run_grid, run_martingale
 from quant.tv import INDICATORS, FIB_LEVELS, heikin_ashi
 
 # 中文字体
@@ -138,7 +139,7 @@ class App(tk.Tk):
         ttk.Label(left, text="策略", font=("", 11, "bold")).pack(anchor="w")
         self.strategy_var = tk.StringVar(value="均线金叉")
         cb = ttk.Combobox(left, textvariable=self.strategy_var, state="readonly",
-                          values=list(STRATEGIES.keys()))
+                          values=list(STRATEGIES.keys()) + list(SPECIAL_STRATEGIES.keys()))
         cb.pack(fill=tk.X, pady=2)
         cb.bind("<<ComboboxSelected>>", lambda e: self._on_strategy_change())
         self.param_frame = ttk.Frame(left)
@@ -186,7 +187,9 @@ class App(tk.Tk):
         for w in self.param_frame.winfo_children():
             w.destroy()
         self.param_vars = {}
-        _, params = STRATEGIES[self.strategy_var.get()]
+        name = self.strategy_var.get()
+        _, params = (SPECIAL_STRATEGIES[name] if name in SPECIAL_STRATEGIES
+                     else STRATEGIES[name])
         for name, spec in params.items():
             r = ttk.Frame(self.param_frame)
             r.pack(fill=tk.X, pady=1)
@@ -262,14 +265,30 @@ class App(tk.Tk):
         if self.df is None:
             messagebox.showwarning("无数据", "先联网拉取行情或导入 CSV")
             return
-        func, _ = STRATEGIES[self.strategy_var.get()]
+        name = self.strategy_var.get()
         try:
-            buy, sell, overlays, subplots = func(self.df, self._params())
-            result = run_backtest(
-                self.df, buy, sell, code=getattr(self, "code", ""),
-                cash=float(self.cash_var.get()),
-                commission=float(self.comm_var.get()) / 100,
-                slippage=float(self.slip_var.get()) / 100)
+            common = dict(code=getattr(self, "code", ""),
+                          cash=float(self.cash_var.get()),
+                          commission=float(self.comm_var.get()) / 100,
+                          slippage=float(self.slip_var.get()) / 100)
+            if name in SPECIAL_STRATEGIES:
+                kind, _ = SPECIAL_STRATEGIES[name]
+                p = self._params()
+                if kind == "grid":
+                    result = run_grid(self.df, step_pct=p["网格步长%"],
+                                      shares_per_grid=p["每格股数"],
+                                      max_position_pct=p["最大仓位%"], **common)
+                else:
+                    result = run_martingale(self.df, first_amount=p["首仓金额"],
+                                            add_step_pct=p["加仓跌幅%"],
+                                            multiplier=p["加仓倍数"],
+                                            take_profit_pct=p["止盈%"],
+                                            max_adds=p["最大加仓次数"], **common)
+                overlays, subplots = {}, {}
+            else:
+                func, _ = STRATEGIES[name]
+                buy, sell, overlays, subplots = func(self.df, self._params())
+                result = run_backtest(self.df, buy, sell, **common)
         except Exception as e:
             messagebox.showerror("回测失败", str(e))
             return
