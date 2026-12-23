@@ -107,3 +107,9 @@ def load_csv(path: str) -> pd.DataFrame:
             raise ValueError(f"CSV 缺少 {col} 列")
         df[col] = df[col].astype(float)
     return df
+
+
+def latest_price(code: str) -> tuple:
+    """真实最新价：东财日K最后一根收盘（盘中为实时价）。返回 (价格, 名称, 日期)。"""
+    df = fetch_eastmoney(code, klt=101, fqt=0)
+    return float(df["close"].iloc[-1]), df.attrs.get("name", code), df.index[-1]

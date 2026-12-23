@@ -24,6 +24,7 @@ from quant import data as qdata
 from quant.engine import run_backtest
 from quant.strategies import SPECIAL_STRATEGIES, STRATEGIES
 from quant.grid import run_grid, run_martingale
+from quant.paper import PaperAccount
 from quant.tv import INDICATORS, FIB_LEVELS, heikin_ashi
 
 # 中文字体
@@ -160,6 +161,7 @@ class App(tk.Tk):
             ttk.Label(r, text=unit).pack(side=tk.LEFT)
         ttk.Button(left, text="▶ 运行回测", command=self.run).pack(fill=tk.X, pady=8)
         ttk.Button(left, text="导出交易记录CSV", command=self.export_trades).pack(fill=tk.X, pady=2)
+        ttk.Button(left, text="💰 模拟账户（真实行情）", command=self.open_paper).pack(fill=tk.X, pady=2)
         self.status = ttk.Label(left, text="", foreground="gray", wraplength=210)
         self.status.pack(anchor="w", pady=4)
 
@@ -320,6 +322,102 @@ class App(tk.Tk):
         } for t in self.last_result.trades]).to_csv(path, index=False, encoding="utf-8-sig")
         self.status.config(text=f"已导出 {path}")
 
+
+
+    # ---------- 模拟账户 ----------
+    def open_paper(self):
+        if getattr(self, "paper_win", None) is not None and self.paper_win.winfo_exists():
+            self.paper_win.lift()
+            return
+        self.paper = PaperAccount()
+        win = tk.Toplevel(self)
+        self.paper_win = win
+        win.title("模拟账户（虚拟资金 · 真实行情）")
+        win.geometry("760x560")
+        self.paper_summary = ttk.Label(win, text="", font=("", 11, "bold"), padding=8)
+        self.paper_summary.pack(anchor="w")
+        row = ttk.Frame(win, padding=4)
+        row.pack(fill=tk.X)
+        ttk.Label(row, text="代码").pack(side=tk.LEFT)
+        self.paper_code = tk.StringVar(value=self.code_var.get())
+        ttk.Entry(row, textvariable=self.paper_code, width=12).pack(side=tk.LEFT, padx=2)
+        ttk.Label(row, text="股数").pack(side=tk.LEFT)
+        self.paper_shares = tk.StringVar(value="1000")
+        ttk.Entry(row, textvariable=self.paper_shares, width=10).pack(side=tk.LEFT, padx=2)
+        ttk.Button(row, text="模拟买入", command=lambda: self._paper_trade(True)).pack(side=tk.LEFT, padx=2)
+        ttk.Button(row, text="模拟卖出", command=lambda: self._paper_trade(False)).pack(side=tk.LEFT, padx=2)
+        ttk.Button(row, text="刷新行情", command=self._paper_refresh).pack(side=tk.LEFT, padx=2)
+        ttk.Button(row, text="重置账户", command=self._paper_reset).pack(side=tk.LEFT, padx=2)
+        cols = ("代码", "名称", "持仓", "成本价", "现价", "市值", "盈亏", "盈亏%")
+        self.paper_tree = ttk.Treeview(win, columns=cols, show="headings", height=8)
+        for c in cols:
+            self.paper_tree.heading(c, text=c)
+            self.paper_tree.column(c, width=90, anchor="center")
+        self.paper_tree.pack(fill=tk.X, padx=4)
+        ttk.Label(win, text="成交记录", font=("", 10, "bold"), padding=4).pack(anchor="w")
+        self.paper_log = tk.Listbox(win, height=10)
+        self.paper_log.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        self._paper_refresh()
+
+    def _paper_prices(self):
+        prices = {}
+        for code in self.paper.positions:
+            try:
+                prices[code] = qdata.latest_price(code)[0]
+            except Exception:
+                pass
+        return prices
+
+    def _paper_refresh(self):
+        def work():
+            prices = self._paper_prices()
+            self.after(0, lambda: self._paper_render(prices))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _paper_render(self, prices):
+        s = self.paper.summary(prices)
+        self.paper_summary.config(
+            text=f"总资产 {s['total']:,.0f}  可用 {s['cash']:,.0f}  市值 {s['market_value']:,.0f}  "
+                 f"总盈亏 {s['total_pnl']:+,.0f} ({s['total_pnl_pct']:+.2f}%)")
+        for item in self.paper_tree.get_children():
+            self.paper_tree.delete(item)
+        for r in s["positions"]:
+            self.paper_tree.insert("", "end", values=(
+                r["code"], r["name"], r["shares"], f"{r['avg_cost']:.2f}",
+                f"{r['price']:.2f}", f"{r['value']:,.0f}",
+                f"{r['pnl']:+,.0f}", f"{r['pnl_pct']:+.2f}"))
+        self.paper_log.delete(0, tk.END)
+        for t in reversed(self.paper.trades[-50:]):
+            pnl = f" 盈亏{t['pnl']:+,.0f}" if t["pnl"] is not None else ""
+            self.paper_log.insert(tk.END,
+                f"{t['time']} {t['side']} {t['code']} {t['shares']}股 @ {t['price']:.2f}{pnl}")
+
+    def _paper_trade(self, is_buy):
+        code = self.paper_code.get().strip().upper()
+        try:
+            shares = int(self.paper_shares.get())
+        except ValueError:
+            messagebox.showwarning("股数", "股数填整数")
+            return
+        def work():
+            try:
+                price, name, when = qdata.latest_price(code)
+                if is_buy:
+                    msg = self.paper.buy(code, name, price, shares)
+                else:
+                    msg = self.paper.sell(code, price, shares)
+                msg += f"（真实价 {when.date()}）"
+            except Exception as e:
+                msg = f"行情获取失败：{e}"
+            self.after(0, lambda: (self.status.config(text=msg), self._paper_refresh()))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _paper_reset(self):
+        from tkinter import simpledialog
+        cash = simpledialog.askfloat("重置模拟账户", "初始虚拟资金:", initialvalue=100000)
+        if cash:
+            self.paper.reset(cash)
+            self._paper_refresh()
 
     # ---------- TradingView 功能 ----------
     def redraw(self):
