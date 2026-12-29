@@ -2,8 +2,10 @@
 
 overlays: 画在主图上的线 {名称: Series}；subplots: 副图指标 {名称: {线名: Series}}。
 """
+import numpy as np
 import pandas as pd
 
+from . import ict
 from . import indicators as ind
 
 
@@ -124,6 +126,97 @@ def macd_rsi_bb_kdj(df, p):
 STRATEGIES["MACD+RSI+布林+KDJ共振"] = (macd_rsi_bb_kdj, {
     "买入共振分": (3, 1, 4, 1), "卖出共振分": (2, 1, 4, 1),
     "RSI超卖线": (30, 5, 50, 1), "RSI超买线": (70, 50, 95, 1)})
+
+
+def ict_strategy(df, p):
+    """ICT 示例策略（只做多）：扫 SSL/EQL 流动性 -> MSS 向上 -> 回踩看涨
+    FVG/订单块入场。
+
+    状态机逐根推进，只使用当根及以前已确认的 ICT 事件（无未来函数）：
+    1. 扫单：SSL/EQL 被刺破后收盘收回，记下扫单极值（止损参考）；
+    2. 等待窗内出现 MSS 向上（结构反转确认）；
+    3. 之后价格回踩进扫单~MSS 期间形成的看涨 FVG/订单块区间
+       （low 进入区间且收盘不破区间下沿）当根收盘发买入信号，
+       引擎次根开盘成交（A股 T+1 由引擎保证）；
+    4. 止损 = 扫单极值下方（收盘跌破发卖出信号）；止盈 = 固定盈亏比
+       或对侧流动性 BSL/EQH（入场时上方最近未扫未破的池子），
+       收盘到达发卖出信号；另有最大持仓根数强制离场。
+    止损/止盈均以收盘确认、次根开盘成交，口径保守（不假设盘中成交）。
+    """
+    wait = int(p["等待根数"])
+    r = ict.analyze(df, swing=int(p["摆动窗口"]), eq_tol_pct=p["等高容差%"],
+                    displacement_atr=p["位移ATR倍数"])
+    close = df["close"].to_numpy(dtype=float)
+    low = df["low"].to_numpy(dtype=float)
+    n = len(df)
+    buy = np.zeros(n, dtype=bool)
+    sell = np.zeros(n, dtype=bool)
+
+    sweep_at = {s["idx"]: s for s in r["sweeps"] if s["kind"] in ("SSL", "EQL")}
+    mss_at = {e["idx"]: e for e in r["structure"]
+              if e["kind"] == "MSS" and e["direction"] == "bullish"}
+    zones = [z for z in r["fvg"] + r["order_blocks"] if z["direction"] == "bullish"]
+
+    state = "idle"          # idle -> swept -> mss -> holding
+    sweep = None            # 当前扫单事件
+    deadline = -1
+    stop = target = None
+    held = 0
+    for i in range(n):
+        if state == "holding":
+            held += 1
+            if close[i] < stop or close[i] >= target or held >= int(p["最大持仓根数"]):
+                sell[i] = True
+                state, sweep = "idle", None
+            continue
+        if state == "idle":
+            if i in sweep_at:
+                sweep, state, deadline = sweep_at[i], "swept", i + wait
+            continue
+        if state == "swept":
+            if i in mss_at:
+                state, deadline = "mss", i + wait
+            elif i > deadline:
+                state, sweep = "idle", None
+            continue
+        if state == "mss":
+            if close[i] < sweep["extreme"]:        # 扫单低点被收盘跌破，剧本失效
+                state, sweep = "idle", None
+                continue
+            # 入场区：扫单之后、当前根及以前形成的看涨 FVG/订单块
+            # （MSS 位移根常是 FVG 的中间根，缺口在 MSS 后 1~2 根才成立）
+            hit = [z for z in zones
+                   if sweep["idx"] <= z["formed_idx"] < i
+                   and low[i] <= z["top"] and close[i] >= z["bottom"]
+                   and (z.get("mitigated_idx") is None or z["mitigated_idx"] >= i)
+                   and (z.get("invalidated_idx") is None or z["invalidated_idx"] >= i)]
+            if hit:
+                buy[i] = True
+                entry = close[i]                    # 信号价（实际次根开盘成交）
+                stop = sweep["extreme"] * 0.999
+                if p["止盈模式"] == "对侧流动性":
+                    above = [pool["level"] for pool in r["pools"]
+                             if pool["kind"] in ("BSL", "EQH")
+                             and pool["confirm_idx"] <= i
+                             and pool["level"] > entry
+                             and (pool["swept_idx"] is None or pool["swept_idx"] > i)
+                             and (pool["broken_idx"] is None or pool["broken_idx"] > i)]
+                    target = min(above) if above else entry + p["盈亏比"] * (entry - stop)
+                else:
+                    target = entry + p["盈亏比"] * (entry - stop)
+                state, held = "holding", 0
+            elif i > deadline:
+                state, sweep = "idle", None
+    overlays = {"ICT均衡线": r["premium_discount"]["equilibrium"]}
+    return (pd.Series(buy, index=df.index), pd.Series(sell, index=df.index),
+            overlays, {})
+
+
+STRATEGIES["ICT扫单反转"] = (ict_strategy, {
+    "摆动窗口": (5, 2, 15, 1), "等高容差%": (0.2, 0.0, 2.0, 0.1),
+    "位移ATR倍数": (1.0, 0.3, 3.0, 0.1), "等待根数": (20, 3, 120, 1),
+    "盈亏比": (2.0, 0.5, 6.0, 0.5), "止盈模式": ("盈亏比", ["盈亏比", "对侧流动性"]),
+    "最大持仓根数": (60, 5, 250, 5)})
 
 
 # 特殊策略（分批仓位，不走信号引擎）：名称 -> (类型, 参数定义)

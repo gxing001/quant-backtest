@@ -25,7 +25,12 @@ from quant.engine import run_backtest
 from quant.strategies import SPECIAL_STRATEGIES, STRATEGIES
 from quant.grid import run_grid, run_martingale
 from quant.paper import PaperAccount
+from quant import ict
 from quant.tv import INDICATORS, FIB_LEVELS, heikin_ashi
+
+# ICT 工具箱子项（形状绘制，不走 INDICATORS 线条注册表）
+ICT_ITEMS = ["ICT-FVG缺口", "ICT-订单块", "ICT-结构BOS/MSS", "ICT-流动性EQH/EQL", "ICT-均衡线"]
+ICT_BULL, ICT_BEAR = "#ef5350", "#26a69a"   # 看涨红系 / 看跌青绿，与红涨绿跌同向但可区分
 
 # 中文字体
 for f in fm.findSystemFonts():
@@ -48,6 +53,7 @@ class App(tk.Tk):
         self.log_scale = tk.BooleanVar(value=False)
         self.active_indicators = {"成交量", "成交均价"}
         self.indicator_vars = {}
+        self.ict_vars = {}
         self.draw_tool = tk.StringVar(value="无")
         self.drawings = []          # (类型, x1, y1, x2, y2)
         self._draw_start = None
@@ -77,6 +83,12 @@ class App(tk.Tk):
             self.indicator_vars[name] = var
             ind_menu.add_checkbutton(label=name, variable=var,
                                      command=lambda n=name: self._toggle_indicator(n))
+        ind_menu.add_separator()
+        for name in ICT_ITEMS:
+            var = tk.BooleanVar(value=False)
+            self.ict_vars[name] = var
+            ind_menu.add_checkbutton(label=name, variable=var,
+                                     command=self.redraw)
         ind_btn["menu"] = ind_menu
         ind_btn.pack(side=tk.LEFT, padx=4)
         ttk.Label(bar, text="画线:").pack(side=tk.LEFT, padx=(8, 0))
@@ -515,6 +527,74 @@ class App(tk.Tk):
             df = df.iloc[:self.replay_idx]
         return df.tail(400)
 
+    # ---------- ICT 工具箱绘制 ----------
+    def _draw_ict(self, ax, full_df, cut, n_show):
+        """在主图绘制 ICT 结构。full_df 为全量（回放截断后）数据，
+        cut 为显示窗口在全量中的起始位置，n_show 为显示根数。"""
+        on = {name for name, var in self.ict_vars.items() if var.get()}
+        if not on or len(full_df) < 30:
+            return
+        try:
+            r = ict.analyze(full_df)
+        except Exception:
+            return
+        end = cut + n_show - 1
+
+        def zone_rect(z, dead_idx):
+            """FVG/订单块矩形：形成根画到回补/失效根（或窗口末尾）。
+            只画窗口内形成的区间，避免远古未回补区横贯全图压扁 Y 轴。"""
+            if z["formed_idx"] < cut:
+                return
+            x1 = z["formed_idx"]
+            x2 = min(dead_idx if dead_idx is not None else end, end)
+            if x2 < cut or z["formed_idx"] > end or x2 <= x1:
+                return
+            color = ICT_BULL if z["direction"] == "bullish" else ICT_BEAR
+            dead = dead_idx is not None and dead_idx <= end
+            ax.add_patch(Rectangle((x1 - cut - 0.5, z["bottom"]), x2 - x1 + 1,
+                                   z["top"] - z["bottom"], facecolor=color,
+                                   edgecolor=color if not dead else "none",
+                                   linewidth=0.6, alpha=0.03 if dead else 0.20,
+                                   zorder=1))
+
+        if "ICT-FVG缺口" in on:
+            for z in r["fvg"]:
+                zone_rect(z, z["mitigated_idx"])
+        if "ICT-订单块" in on:
+            for z in r["order_blocks"]:
+                zone_rect(z, z["invalidated_idx"])
+        if "ICT-结构BOS/MSS" in on:
+            for e in r["structure"]:
+                if not (cut <= e["idx"] <= end):
+                    continue
+                color = "#1565c0" if e["kind"] == "BOS" else "#ef6c00"
+                x1 = max(e["swing_idx"], cut)
+                ax.plot([x1 - cut, e["idx"] - cut], [e["level"], e["level"]],
+                        color=color, linewidth=1.0, linestyle="--", zorder=4)
+                ax.text(e["idx"] - cut, e["level"], f" {e['kind']}",
+                        color=color, fontsize=7, fontweight="bold",
+                        va="bottom" if e["direction"] == "bullish" else "top",
+                        zorder=5)
+        if "ICT-流动性EQH/EQL" in on:
+            for p in r["pools"]:
+                if p["kind"] not in ("EQH", "EQL") or p["idxs"][0] < cut:
+                    continue
+                x1 = p["idxs"][0]
+                dead = p["swept_idx"] if p["swept_idx"] is not None else p["broken_idx"]
+                x2 = min(dead if dead is not None else end, end)
+                if x2 < cut or p["idxs"][0] > end or x2 <= x1:
+                    continue
+                ax.plot([x1 - cut, x2 - cut], [p["level"], p["level"]],
+                        color="#7b1fa2", linewidth=1.0, linestyle=":",
+                        alpha=0.45 if dead is not None and dead <= end else 0.95,
+                        zorder=4)
+                ax.text(x2 - cut, p["level"], f" {p['kind']}", color="#7b1fa2",
+                        fontsize=7, va="center", zorder=5)
+        if "ICT-均衡线" in on:
+            eq = r["premium_discount"]["equilibrium"].iloc[cut:cut + n_show]
+            ax.plot(range(n_show), eq, color="#546e7a", linewidth=1.0,
+                    linestyle="--", label="ICT均衡线", zorder=3)
+
     # ---------- 绘图 ----------
     def _draw(self, df, overlays, subplots, result):
         self._last_draw = (df, overlays, subplots, result)
@@ -541,6 +621,8 @@ class App(tk.Tk):
                 overlays.update(lines)
             else:
                 subplots[name] = lines
+        full_df = df            # ICT 在全量上计算，绘制时按 cut 偏移
+        cut = 0
         # 图表只画最近 400 根（回测用全量），避免蜡烛绘制卡顿
         if len(df) > 400:
             cut = len(df) - 400
@@ -579,6 +661,7 @@ class App(tk.Tk):
             ax.add_collection(LineCollection(segments, colors=colors, linewidths=0.6))
         for name, s in overlays.items():
             ax.plot(x, s, label=name, linewidth=1.1)
+        self._draw_ict(ax, full_df, cut, len(df))
         if result is not None:
             for t in result.trades:
                 ei = df.index.get_loc(t.entry_date)
@@ -591,7 +674,7 @@ class App(tk.Tk):
                 color="#555555", va="center", fontweight="bold")
         ax.set_title(f"{getattr(self, 'code', '')} {self.strategy_var.get()}", loc="left")
         ax.grid(alpha=0.25)
-        if overlays:
+        if ax.get_legend_handles_labels()[0]:
             ax.legend(loc="upper left", fontsize=8, ncol=4)
         for tool, x1, y1, x2, y2 in self.drawings:
             if tool == "趋势线":
@@ -624,7 +707,8 @@ class App(tk.Tk):
                     a.plot(x, s, label=name, linewidth=1.0)
             a.set_ylabel(title, fontsize=9)
             a.grid(alpha=0.25)
-            a.legend(loc="upper left", fontsize=8, ncol=4)
+            if a.get_legend_handles_labels()[0]:
+                a.legend(loc="upper left", fontsize=8, ncol=4)
         if result is not None:
             a = axes[idx]
             a.plot(x, result.equity, color="#1565c0", linewidth=1.2)
