@@ -30,7 +30,19 @@ from quant.tv import INDICATORS, FIB_LEVELS, heikin_ashi
 
 # ICT 工具箱子项（形状绘制，不走 INDICATORS 线条注册表）
 ICT_ITEMS = ["ICT-FVG缺口", "ICT-订单块", "ICT-结构BOS/MSS", "ICT-流动性EQH/EQL", "ICT-均衡线"]
-ICT_BULL, ICT_BEAR = "#ef5350", "#26a69a"   # 看涨红系 / 看跌青绿，与红涨绿跌同向但可区分
+ICT_BULL, ICT_BEAR = "#f23645", "#089981"   # 看涨红系 / 看跌青绿（TV 配色）
+
+# ---- TradingView 深色主题 ----
+TV_BG = "#131722"        # 窗口/图表背景
+TV_PANEL = "#1e222d"     # 面板/工具栏背景
+TV_BORDER = "#2a2e39"    # 边框/分隔线
+TV_TEXT = "#d1d4dc"      # 主文字
+TV_MUTED = "#787b86"     # 次级文字
+TV_BLUE = "#2962ff"      # 强调蓝
+TV_HOVER = "#2a2e39"     # 按钮 hover
+TV_GRID = "#1e222d"      # 图表网格
+TV_LINES = ["#ff9800", "#ab47bc", "#00bcd4", "#2962ff", "#f23645",
+            "#089981", "#ffeb3b", "#e91e63"]  # 均线/指标线 TV 常用色轮换
 
 # 中文字体
 for f in fm.findSystemFonts():
@@ -39,7 +51,7 @@ for f in fm.findSystemFonts():
         break
 plt.rcParams["axes.unicode_minus"] = False
 
-UP, DOWN = "#d32f2f", "#2e7d32"  # A股红涨绿跌
+UP, DOWN = "#f23645", "#089981"  # TV 红涨绿跌
 
 
 class App(tk.Tk):
@@ -61,15 +73,96 @@ class App(tk.Tk):
         self.alerts = []            # (代码, 价格, 方向)
         self.watchlist = ["002031", "600519", "000001", "300750", "688981"]
         self._last_draw = None
+        self._apply_theme()
         self._build_ui()
         self._on_strategy_change()
+
+    # ---------- TradingView 深色主题 ----------
+    def _apply_theme(self):
+        self.configure(background=TV_BG)
+        self.option_add("*Menu.background", TV_PANEL)
+        self.option_add("*Menu.foreground", TV_TEXT)
+        self.option_add("*Menu.activeBackground", TV_BLUE)
+        self.option_add("*Menu.activeForeground", "#ffffff")
+        self.option_add("*Menu.selectColor", TV_BLUE)
+        st = ttk.Style(self)
+        st.theme_use("clam")  # clam 才允许完整改色
+        st.configure(".", background=TV_BG, foreground=TV_TEXT,
+                     fieldbackground=TV_PANEL, bordercolor=TV_BORDER,
+                     lightcolor=TV_BORDER, darkcolor=TV_BORDER,
+                     troughcolor=TV_PANEL, selectbackground=TV_BLUE,
+                     selectforeground="#ffffff", insertcolor=TV_TEXT,
+                     font=("", 10))
+        st.configure("TFrame", background=TV_BG)
+        st.configure("Toolbar.TFrame", background=TV_PANEL)
+        st.configure("Panel.TFrame", background=TV_PANEL)
+        st.configure("TLabel", background=TV_PANEL, foreground=TV_TEXT)
+        st.configure("Toolbar.TLabel", background=TV_PANEL, foreground=TV_MUTED)
+        st.configure("Muted.TLabel", background=TV_PANEL, foreground=TV_MUTED)
+        st.configure("Panel.TLabel", background=TV_PANEL, foreground=TV_TEXT)
+        st.configure("TButton", background=TV_PANEL, foreground=TV_TEXT,
+                     bordercolor=TV_BORDER, padding=(8, 4), relief="flat")
+        st.map("TButton", background=[("active", TV_HOVER), ("pressed", TV_BLUE)],
+               foreground=[("active", "#ffffff"), ("pressed", "#ffffff")])
+        st.configure("Accent.TButton", background=TV_BLUE, foreground="#ffffff",
+                     bordercolor=TV_BLUE, padding=(8, 6), relief="flat",
+                     font=("", 10, "bold"))
+        st.map("Accent.TButton", background=[("active", "#1e53e5"), ("pressed", "#1848c8")],
+               foreground=[("active", "#ffffff")])
+        st.configure("TMenubutton", background=TV_PANEL, foreground=TV_TEXT,
+                     bordercolor=TV_BORDER, padding=(8, 4), relief="flat",
+                     arrowcolor=TV_MUTED)
+        st.map("TMenubutton", background=[("active", TV_HOVER)],
+               foreground=[("active", "#ffffff")])
+        st.configure("TCheckbutton", background=TV_PANEL, foreground=TV_TEXT,
+                     indicatorbackground=TV_PANEL, indicatorforeground="#ffffff")
+        st.map("TCheckbutton", background=[("active", TV_PANEL)],
+               foreground=[("active", "#ffffff")],
+               indicatorbackground=[("selected", TV_BLUE)])
+        st.configure("TEntry", fieldbackground=TV_PANEL, foreground=TV_TEXT,
+                     bordercolor=TV_BORDER, insertcolor=TV_TEXT, padding=4)
+        st.map("TEntry", bordercolor=[("focus", TV_BLUE)])
+        st.configure("TCombobox", fieldbackground=TV_PANEL, foreground=TV_TEXT,
+                     background=TV_PANEL, bordercolor=TV_BORDER,
+                     arrowcolor=TV_MUTED, padding=4,
+                     selectbackground=TV_PANEL, selectforeground=TV_TEXT)
+        st.map("TCombobox", fieldbackground=[("readonly", TV_PANEL)],
+               foreground=[("readonly", TV_TEXT)],
+               background=[("active", TV_HOVER)],
+               bordercolor=[("focus", TV_BLUE)])
+        st.configure("TSpinbox", fieldbackground=TV_PANEL, foreground=TV_TEXT,
+                     background=TV_PANEL, bordercolor=TV_BORDER,
+                     arrowcolor=TV_MUTED, insertcolor=TV_TEXT, padding=4)
+        st.map("TSpinbox", background=[("active", TV_HOVER)],
+               bordercolor=[("focus", TV_BLUE)])
+        st.configure("TSeparator", background=TV_BORDER)
+        st.configure("Treeview", background=TV_BG, foreground=TV_TEXT,
+                     fieldbackground=TV_BG, bordercolor=TV_BORDER,
+                     rowheight=24)
+        st.map("Treeview", background=[("selected", TV_BLUE)],
+               foreground=[("selected", "#ffffff")])
+        st.configure("Treeview.Heading", background=TV_PANEL,
+                     foreground=TV_MUTED, bordercolor=TV_BORDER,
+                     relief="flat", padding=4)
+        st.map("Treeview.Heading", background=[("active", TV_HOVER)],
+               foreground=[("active", TV_TEXT)])
+        st.configure("TScrollbar", background=TV_PANEL, troughcolor=TV_BG,
+                     bordercolor=TV_BORDER, arrowcolor=TV_MUTED)
+
+    @staticmethod
+    def _dark_listbox(lb):
+        lb.configure(background=TV_PANEL, foreground=TV_TEXT,
+                     selectbackground=TV_BLUE, selectforeground="#ffffff",
+                     highlightbackground=TV_BORDER, highlightcolor=TV_BLUE,
+                     borderwidth=1, relief="flat", activestyle="none")
+        return lb
 
     # ---------- 界面 ----------
     def _build_ui(self):
         # ---- TradingView 风格顶部工具栏 ----
-        bar = ttk.Frame(self, padding=4)
+        bar = ttk.Frame(self, padding=6, style="Toolbar.TFrame")
         bar.pack(side=tk.TOP, fill=tk.X)
-        ttk.Label(bar, text="图表:").pack(side=tk.LEFT)
+        ttk.Label(bar, text="图表:", style="Toolbar.TLabel").pack(side=tk.LEFT)
         cb = ttk.Combobox(bar, textvariable=self.chart_type, width=10, state="readonly",
                           values=["蜡烛图", "Heikin Ashi", "折线图", "面积图"])
         cb.pack(side=tk.LEFT, padx=2)
@@ -91,50 +184,50 @@ class App(tk.Tk):
                                      command=self.redraw)
         ind_btn["menu"] = ind_menu
         ind_btn.pack(side=tk.LEFT, padx=4)
-        ttk.Label(bar, text="画线:").pack(side=tk.LEFT, padx=(8, 0))
+        ttk.Label(bar, text="画线:", style="Toolbar.TLabel").pack(side=tk.LEFT, padx=(8, 0))
         ttk.Combobox(bar, textvariable=self.draw_tool, width=10, state="readonly",
                      values=["无", "趋势线", "水平线", "矩形", "斐波那契"]).pack(side=tk.LEFT, padx=2)
         ttk.Button(bar, text="清除画线", command=self._clear_drawings).pack(side=tk.LEFT, padx=2)
-        ttk.Label(bar, text="回放:").pack(side=tk.LEFT, padx=(8, 0))
+        ttk.Label(bar, text="回放:", style="Toolbar.TLabel").pack(side=tk.LEFT, padx=(8, 0))
         ttk.Button(bar, text="⏮", width=3, command=lambda: self._replay(-50)).pack(side=tk.LEFT)
         ttk.Button(bar, text="◀", width=3, command=lambda: self._replay(-1)).pack(side=tk.LEFT)
         ttk.Button(bar, text="▶", width=3, command=lambda: self._replay(1)).pack(side=tk.LEFT)
         ttk.Button(bar, text="⏭", width=3, command=lambda: self._replay(None)).pack(side=tk.LEFT)
         ttk.Button(bar, text="价格提醒", command=self._add_alert).pack(side=tk.LEFT, padx=6)
-        self.legend = ttk.Label(bar, text="", font=("", 9))
+        self.legend = ttk.Label(bar, text="", font=("", 9), style="Toolbar.TLabel")
         self.legend.pack(side=tk.RIGHT, padx=6)
 
-        left = ttk.Frame(self, padding=8)
+        left = ttk.Frame(self, padding=8, style="Panel.TFrame")
         left.pack(side=tk.LEFT, fill=tk.Y)
         right = ttk.Frame(self)
         right.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
 
-        ttk.Label(left, text="自选股（双击加载）", font=("", 11, "bold")).pack(anchor="w")
-        self.watch_box = tk.Listbox(left, height=5)
+        ttk.Label(left, text="自选股（双击加载）", font=("", 11, "bold"), style="Panel.TLabel").pack(anchor="w")
+        self.watch_box = self._dark_listbox(tk.Listbox(left, height=5))
         for c in self.watchlist:
             self.watch_box.insert(tk.END, c)
         self.watch_box.pack(fill=tk.X, pady=2)
         self.watch_box.bind("<Double-Button-1>", self._watch_pick)
-        wrow = ttk.Frame(left)
+        wrow = ttk.Frame(left, style="Panel.TFrame")
         wrow.pack(fill=tk.X)
         ttk.Button(wrow, text="加入自选", command=self._watch_add).pack(side=tk.LEFT, expand=True, fill=tk.X)
         ttk.Button(wrow, text="移出", command=self._watch_del).pack(side=tk.LEFT, expand=True, fill=tk.X)
         ttk.Separator(left).pack(fill=tk.X, pady=6)
-        ttk.Label(left, text="股票代码", font=("", 11, "bold")).pack(anchor="w")
-        row = ttk.Frame(left)
+        ttk.Label(left, text="股票代码", font=("", 11, "bold"), style="Panel.TLabel").pack(anchor="w")
+        row = ttk.Frame(left, style="Panel.TFrame")
         row.pack(fill=tk.X, pady=2)
         self.code_var = tk.StringVar(value="002031")
         ttk.Entry(row, textvariable=self.code_var, width=12).pack(side=tk.LEFT)
         self.klt_var = tk.StringVar(value="日K")
         ttk.Combobox(row, textvariable=self.klt_var, width=7, state="readonly",
                      values=["日K", "周K", "月K", "60分钟", "30分钟", "15分钟", "5分钟"]).pack(side=tk.LEFT, padx=4)
-        frow = ttk.Frame(left)
+        frow = ttk.Frame(left, style="Panel.TFrame")
         frow.pack(fill=tk.X, pady=2)
         ttk.Label(frow, text="复权").pack(side=tk.LEFT)
         self.fqt_var = tk.StringVar(value="前复权")
         ttk.Combobox(frow, textvariable=self.fqt_var, width=8, state="readonly",
                      values=["前复权", "不复权", "后复权"]).pack(side=tk.LEFT, padx=4)
-        drow = ttk.Frame(left)
+        drow = ttk.Frame(left, style="Panel.TFrame")
         drow.pack(fill=tk.X, pady=2)
         ttk.Label(drow, text="区间").pack(side=tk.LEFT)
         self.beg_var = tk.StringVar(value="")
@@ -142,52 +235,60 @@ class App(tk.Tk):
         ttk.Entry(drow, textvariable=self.beg_var, width=11).pack(side=tk.LEFT, padx=2)
         ttk.Label(drow, text="~").pack(side=tk.LEFT)
         ttk.Entry(drow, textvariable=self.end_var, width=11).pack(side=tk.LEFT, padx=2)
-        ttk.Label(left, text="日期格式 2024-01-01，留空=全部", foreground="gray").pack(anchor="w")
+        ttk.Label(left, text="日期格式 2024-01-01，留空=全部", style="Muted.TLabel").pack(anchor="w")
         ttk.Button(left, text="联网拉取行情", command=self.fetch_data).pack(fill=tk.X, pady=2)
         ttk.Button(left, text="导入本地CSV", command=self.import_csv).pack(fill=tk.X, pady=2)
-        self.data_label = ttk.Label(left, text="未加载数据", foreground="gray", wraplength=210)
+        self.data_label = ttk.Label(left, text="未加载数据", style="Muted.TLabel", wraplength=210)
         self.data_label.pack(anchor="w", pady=4)
 
         ttk.Separator(left).pack(fill=tk.X, pady=6)
-        ttk.Label(left, text="策略", font=("", 11, "bold")).pack(anchor="w")
+        ttk.Label(left, text="策略", font=("", 11, "bold"), style="Panel.TLabel").pack(anchor="w")
         self.strategy_var = tk.StringVar(value="均线金叉")
         cb = ttk.Combobox(left, textvariable=self.strategy_var, state="readonly",
                           values=list(STRATEGIES.keys()) + list(SPECIAL_STRATEGIES.keys()))
         cb.pack(fill=tk.X, pady=2)
         cb.bind("<<ComboboxSelected>>", lambda e: self._on_strategy_change())
-        self.param_frame = ttk.Frame(left)
+        self.param_frame = ttk.Frame(left, style="Panel.TFrame")
         self.param_frame.pack(fill=tk.X)
 
         ttk.Separator(left).pack(fill=tk.X, pady=6)
-        ttk.Label(left, text="回测设置", font=("", 11, "bold")).pack(anchor="w")
+        ttk.Label(left, text="回测设置", font=("", 11, "bold"), style="Panel.TLabel").pack(anchor="w")
         self.cash_var = tk.StringVar(value="100000")
         self.comm_var = tk.StringVar(value="0.025")
         self.slip_var = tk.StringVar(value="0.1")
         for label, var, unit in [("初始资金", self.cash_var, "元"),
                                  ("佣金率", self.comm_var, "%"),
                                  ("滑点", self.slip_var, "%")]:
-            r = ttk.Frame(left)
+            r = ttk.Frame(left, style="Panel.TFrame")
             r.pack(fill=tk.X, pady=1)
             ttk.Label(r, text=label, width=9).pack(side=tk.LEFT)
             ttk.Entry(r, textvariable=var, width=10).pack(side=tk.LEFT)
             ttk.Label(r, text=unit).pack(side=tk.LEFT)
-        ttk.Button(left, text="▶ 运行回测", command=self.run).pack(fill=tk.X, pady=8)
+        ttk.Button(left, text="▶ 运行回测", command=self.run, style="Accent.TButton").pack(fill=tk.X, pady=8)
         ttk.Button(left, text="导出交易记录CSV", command=self.export_trades).pack(fill=tk.X, pady=2)
         ttk.Button(left, text="💰 模拟账户（真实行情）", command=self.open_paper).pack(fill=tk.X, pady=2)
-        self.status = ttk.Label(left, text="", foreground="gray", wraplength=210)
+        self.status = ttk.Label(left, text="", style="Muted.TLabel", wraplength=210)
         self.status.pack(anchor="w", pady=4)
 
-        self.fig = plt.Figure(figsize=(9, 5.2), dpi=100)
+        self.fig = plt.Figure(figsize=(9, 5.2), dpi=100, facecolor=TV_BG)
         self.canvas = FigureCanvasTkAgg(self.fig, master=right)
+        self.canvas.get_tk_widget().configure(background=TV_BG, highlightbackground=TV_BORDER)
         self.canvas.get_tk_widget().pack(fill=tk.BOTH, expand=True)
-        NavigationToolbar2Tk(self.canvas, right).update()
+        nav = NavigationToolbar2Tk(self.canvas, right)
+        nav.configure(background=TV_PANEL)
+        for w in nav.winfo_children():
+            try:
+                w.configure(background=TV_PANEL)
+            except tk.TclError:
+                pass
+        nav.update()
         self.canvas.mpl_connect("motion_notify_event", self._on_mouse_move)
         self.canvas.mpl_connect("button_press_event", self._on_mouse_press)
         self.canvas.mpl_connect("button_release_event", self._on_mouse_release)
 
-        bottom = ttk.Frame(right)
+        bottom = ttk.Frame(right, style="Panel.TFrame")
         bottom.pack(fill=tk.X)
-        self.metrics_label = ttk.Label(bottom, text="运行回测后显示指标", font=("", 10), padding=6)
+        self.metrics_label = ttk.Label(bottom, text="运行回测后显示指标", font=("", 10), padding=6, style="Panel.TLabel")
         self.metrics_label.pack(anchor="w")
         cols = ("买入日", "卖出日", "买入价", "卖出价", "股数", "盈亏", "收益率%", "持有天数")
         self.tree = ttk.Treeview(right, columns=cols, show="headings", height=7)
@@ -195,6 +296,8 @@ class App(tk.Tk):
             self.tree.heading(c, text=c)
             self.tree.column(c, width=105, anchor="center")
         self.tree.pack(fill=tk.X)
+        self.tree.tag_configure("profit", foreground=UP)
+        self.tree.tag_configure("loss", foreground=DOWN)
         self.last_result = None
 
     def _on_strategy_change(self):
@@ -205,7 +308,7 @@ class App(tk.Tk):
         _, params = (SPECIAL_STRATEGIES[name] if name in SPECIAL_STRATEGIES
                      else STRATEGIES[name])
         for name, spec in params.items():
-            r = ttk.Frame(self.param_frame)
+            r = ttk.Frame(self.param_frame, style="Panel.TFrame")
             r.pack(fill=tk.X, pady=1)
             ttk.Label(r, text=name, width=13).pack(side=tk.LEFT)
             default = spec[0]
@@ -312,7 +415,8 @@ class App(tk.Tk):
         for item in self.tree.get_children():
             self.tree.delete(item)
         for t in result.trades:
-            self.tree.insert("", "end", values=(
+            self.tree.insert("", "end", tags=("profit" if t.pnl >= 0 else "loss",),
+                             values=(
                 str(t.entry_date.date()), str(t.exit_date.date()),
                 f"{t.entry_price:.2f}", f"{t.exit_price:.2f}", t.shares,
                 f"{t.pnl:+.0f}", f"{t.ret_pct:+.2f}", t.bars_held))
@@ -346,6 +450,7 @@ class App(tk.Tk):
         self.paper_win = win
         win.title("模拟账户（虚拟资金 · 真实行情）")
         win.geometry("760x560")
+        win.configure(background=TV_BG)
         self.paper_summary = ttk.Label(win, text="", font=("", 11, "bold"), padding=8)
         self.paper_summary.pack(anchor="w")
         row = ttk.Frame(win, padding=4)
@@ -366,8 +471,10 @@ class App(tk.Tk):
             self.paper_tree.heading(c, text=c)
             self.paper_tree.column(c, width=90, anchor="center")
         self.paper_tree.pack(fill=tk.X, padx=4)
+        self.paper_tree.tag_configure("profit", foreground=UP)
+        self.paper_tree.tag_configure("loss", foreground=DOWN)
         ttk.Label(win, text="成交记录", font=("", 10, "bold"), padding=4).pack(anchor="w")
-        self.paper_log = tk.Listbox(win, height=10)
+        self.paper_log = self._dark_listbox(tk.Listbox(win, height=10))
         self.paper_log.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         self._paper_refresh()
 
@@ -394,7 +501,9 @@ class App(tk.Tk):
         for item in self.paper_tree.get_children():
             self.paper_tree.delete(item)
         for r in s["positions"]:
-            self.paper_tree.insert("", "end", values=(
+            self.paper_tree.insert("", "end",
+                                   tags=("profit" if r["pnl"] >= 0 else "loss",),
+                                   values=(
                 r["code"], r["name"], r["shares"], f"{r['avg_cost']:.2f}",
                 f"{r['price']:.2f}", f"{r['value']:,.0f}",
                 f"{r['pnl']:+,.0f}", f"{r['pnl_pct']:+.2f}"))
@@ -554,7 +663,7 @@ class App(tk.Tk):
             ax.add_patch(Rectangle((x1 - cut - 0.5, z["bottom"]), x2 - x1 + 1,
                                    z["top"] - z["bottom"], facecolor=color,
                                    edgecolor=color if not dead else "none",
-                                   linewidth=0.6, alpha=0.03 if dead else 0.20,
+                                   linewidth=0.9, alpha=0.05 if dead else 0.24,
                                    zorder=1))
 
         if "ICT-FVG缺口" in on:
@@ -567,7 +676,7 @@ class App(tk.Tk):
             for e in r["structure"]:
                 if not (cut <= e["idx"] <= end):
                     continue
-                color = "#1565c0" if e["kind"] == "BOS" else "#ef6c00"
+                color = TV_BLUE if e["kind"] == "BOS" else "#ff9800"
                 x1 = max(e["swing_idx"], cut)
                 ax.plot([x1 - cut, e["idx"] - cut], [e["level"], e["level"]],
                         color=color, linewidth=1.0, linestyle="--", zorder=4)
@@ -585,14 +694,14 @@ class App(tk.Tk):
                 if x2 < cut or p["idxs"][0] > end or x2 <= x1:
                     continue
                 ax.plot([x1 - cut, x2 - cut], [p["level"], p["level"]],
-                        color="#7b1fa2", linewidth=1.0, linestyle=":",
+                        color="#ab47bc", linewidth=1.1, linestyle=":",
                         alpha=0.45 if dead is not None and dead <= end else 0.95,
                         zorder=4)
-                ax.text(x2 - cut, p["level"], f" {p['kind']}", color="#7b1fa2",
+                ax.text(x2 - cut, p["level"], f" {p['kind']}", color="#ce93d8",
                         fontsize=7, va="center", zorder=5)
         if "ICT-均衡线" in on:
             eq = r["premium_discount"]["equilibrium"].iloc[cut:cut + n_show]
-            ax.plot(range(n_show), eq, color="#546e7a", linewidth=1.0,
+            ax.plot(range(n_show), eq, color="#ab47bc", linewidth=1.0,
                     linestyle="--", label="ICT均衡线", zorder=3)
 
     # ---------- 绘图 ----------
@@ -643,12 +752,20 @@ class App(tk.Tk):
         if not isinstance(axes, (list,)) and n_sub == 0:
             axes = [axes]
         ax = axes[0]
+        for a in axes:
+            a.set_facecolor(TV_BG)
+            for sp in a.spines.values():
+                sp.set_color(TV_BORDER)
+            a.tick_params(colors=TV_MUTED, labelsize=9)
+            a.yaxis.label.set_color(TV_MUTED)
+            a.xaxis.label.set_color(TV_MUTED)
+            a.title.set_color(TV_TEXT)
         x = range(len(df))
         plot_df = heikin_ashi(df) if self.chart_type.get() == "Heikin Ashi" else df
         if self.chart_type.get() in ("折线图", "面积图"):
-            ax.plot(x, df["close"], color="#1565c0", linewidth=1.2)
+            ax.plot(x, df["close"], color=TV_BLUE, linewidth=1.4)
             if self.chart_type.get() == "面积图":
-                ax.fill_between(x, df["close"], df["close"].min(), alpha=0.15, color="#1565c0")
+                ax.fill_between(x, df["close"], df["close"].min(), alpha=0.18, color=TV_BLUE)
         width = 0.6
         for i, (_, r) in enumerate(plot_df.iterrows() if self.chart_type.get() in ("蜡烛图", "Heikin Ashi") else []):
             color = UP if r["close"] >= r["open"] else DOWN
@@ -659,8 +776,9 @@ class App(tk.Tk):
             segments = [[(i, r["low"]), (i, r["high"])] for i, (_, r) in enumerate(plot_df.iterrows())]
             colors = [UP if r["close"] >= r["open"] else DOWN for _, r in plot_df.iterrows()]
             ax.add_collection(LineCollection(segments, colors=colors, linewidths=0.6))
-        for name, s in overlays.items():
-            ax.plot(x, s, label=name, linewidth=1.1)
+        for i, (name, s) in enumerate(overlays.items()):
+            ax.plot(x, s, label=name, linewidth=1.1,
+                    color=TV_LINES[i % len(TV_LINES)])
         self._draw_ict(ax, full_df, cut, len(df))
         if result is not None:
             for t in result.trades:
@@ -669,27 +787,34 @@ class App(tk.Tk):
                 ax.scatter([ei], [t.entry_price * 0.97], marker="^", s=70, color=UP, zorder=5)
                 ax.scatter([xi], [t.exit_price * 1.03], marker="v", s=70, color=DOWN, zorder=5)
         last_close = float(df["close"].iloc[-1])
-        ax.axhline(last_close, color="#888888", linewidth=0.8, linestyle="--")
-        ax.text(len(df) - 1, last_close, f" {last_close:.2f}", fontsize=9,
-                color="#555555", va="center", fontweight="bold")
-        ax.set_title(f"{getattr(self, 'code', '')} {self.strategy_var.get()}", loc="left")
-        ax.grid(alpha=0.25)
+        prev_close = float(df["close"].iloc[-2]) if len(df) > 1 else last_close
+        last_color = UP if last_close >= prev_close else DOWN
+        ax.axhline(last_close, color=last_color, linewidth=0.8,
+                   linestyle=(0, (4, 4)), alpha=0.8)
+        ax.text(len(df) - 0.4, last_close, f"{last_close:.2f}", fontsize=9,
+                color="#ffffff", va="center", ha="left", fontweight="bold",
+                bbox=dict(boxstyle="round,pad=0.25", facecolor=last_color,
+                          edgecolor="none"))
+        ax.set_title(f"{getattr(self, 'code', '')} {self.strategy_var.get()}", loc="left", color=TV_TEXT, fontsize=12, fontweight="bold")
+        ax.grid(color=TV_GRID, linewidth=0.7)
         if ax.get_legend_handles_labels()[0]:
-            ax.legend(loc="upper left", fontsize=8, ncol=4)
+            leg = ax.legend(loc="upper left", fontsize=8, ncol=4,
+                            facecolor=TV_PANEL, edgecolor=TV_BORDER,
+                            labelcolor=TV_TEXT, framealpha=0.9)
         for tool, x1, y1, x2, y2 in self.drawings:
             if tool == "趋势线":
-                ax.plot([x1, x2], [y1, y2], color="#7b1fa2", linewidth=1.4)
+                ax.plot([x1, x2], [y1, y2], color="#ab47bc", linewidth=1.4)
             elif tool == "水平线":
-                ax.axhline(y1, color="#7b1fa2", linewidth=1.2, linestyle="--")
-                ax.text(len(df) - 1, y1, f" {y1:.2f}", color="#7b1fa2", fontsize=8, va="center")
+                ax.axhline(y1, color="#ab47bc", linewidth=1.2, linestyle="--")
+                ax.text(len(df) - 1, y1, f" {y1:.2f}", color="#ce93d8", fontsize=8, va="center")
             elif tool == "矩形":
                 ax.add_patch(Rectangle((min(x1, x2), min(y1, y2)), abs(x2 - x1), abs(y2 - y1),
-                                       fill=False, edgecolor="#7b1fa2", linewidth=1.2))
+                                       fill=False, edgecolor="#ab47bc", linewidth=1.2))
             elif tool == "斐波那契":
                 for lv in FIB_LEVELS:
                     y = y1 + (y2 - y1) * lv
-                    ax.plot([x1, x2], [y, y], color="#ef6c00", linewidth=0.9, linestyle=":")
-                    ax.text(x2, y, f" {lv:.3f} {y:.2f}", color="#ef6c00", fontsize=7, va="center")
+                    ax.plot([x1, x2], [y, y], color="#ff9800", linewidth=0.9, linestyle=":")
+                    ax.text(x2, y, f" {lv:.3f} {y:.2f}", color="#ffb74d", fontsize=7, va="center")
         if self.log_scale.get():
             ax.set_yscale("log")
         # 副图
@@ -697,23 +822,30 @@ class App(tk.Tk):
         for title, lines in subplots.items():
             a = axes[idx]
             idx += 1
-            for name, s in lines.items():
+            for i, (name, s) in enumerate(lines.items()):
                 if name == "柱":
-                    a.bar(x, s, color=[UP if v >= 0 else DOWN for v in s.fillna(0)], width=0.7)
+                    a.bar(x, s, color=[UP if v >= 0 else DOWN for v in s.fillna(0)],
+                          width=0.7, alpha=0.75)
                 elif name == "成交量":
                     a.bar(x, s, color=[UP if c >= o else DOWN
-                                       for c, o in zip(df["close"], df["open"])], width=0.7)
+                                       for c, o in zip(df["close"], df["open"])],
+                          width=0.7, alpha=0.55)
                 else:
-                    a.plot(x, s, label=name, linewidth=1.0)
+                    a.plot(x, s, label=name, linewidth=1.0,
+                           color=TV_LINES[i % len(TV_LINES)])
             a.set_ylabel(title, fontsize=9)
-            a.grid(alpha=0.25)
+            a.grid(color=TV_GRID, linewidth=0.7)
             if a.get_legend_handles_labels()[0]:
-                a.legend(loc="upper left", fontsize=8, ncol=4)
+                a.legend(loc="upper left", fontsize=8, ncol=4,
+                         facecolor=TV_PANEL, edgecolor=TV_BORDER,
+                         labelcolor=TV_TEXT, framealpha=0.9)
         if result is not None:
             a = axes[idx]
-            a.plot(x, result.equity, color="#1565c0", linewidth=1.2)
+            a.plot(x, result.equity, color=TV_BLUE, linewidth=1.4)
+            a.fill_between(x, result.equity, result.equity.min(),
+                           color=TV_BLUE, alpha=0.12)
             a.set_ylabel("净值", fontsize=9)
-            a.grid(alpha=0.25)
+            a.grid(color=TV_GRID, linewidth=0.7)
         # x 轴日期刻度
         step = max(len(df) // 8, 1)
         axes[-1].set_xticks(list(x)[::step])
