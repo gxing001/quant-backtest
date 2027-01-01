@@ -71,6 +71,36 @@ def _volume(df):
     return {"成交量": df["volume"]}
 
 
+
+def _vegas(df):
+    f, s1, s2, l1, l2 = ind.vegas_tunnel(df["close"])
+    return {"VEGAS过滤12": f, "VEGAS144": s1, "VEGAS169": s2,
+            "VEGAS576": l1, "VEGAS676": l2}
+
+
+def _psar(df):
+    sar, _ = ind.psar(df)
+    return {"SAR": sar}
+
+
+def _darvas(df):
+    box = ind.darvas_box(df)
+    return {"Darvas箱顶": box["box_top"], "Darvas箱底": box["box_bottom"]}
+
+
+def _sr(df):
+    sup, res = ind.support_resistance(df)
+    return {"支撑15": sup, "压力15": res}
+
+
+def _fib(df):
+    return ind.fib_levels(df)
+
+
+def _mvp(df):
+    m = ind.ants_mvp(df)
+    return {"MVP涨幅%": m["ret_pct"], "MVP量比": m["vol_ratio"]}
+
 INDICATORS = {
     "EMA20": ("overlay", lambda df: _ema(df, 20)),
     "EMA60": ("overlay", lambda df: _ema(df, 60)),
@@ -85,6 +115,12 @@ INDICATORS = {
     "KDJ": ("subplot", _kdj),
     "ATR": ("subplot", _atr),
     "成交量": ("subplot", _volume),
+    "VEGAS隧道": ("overlay", _vegas),
+    "SAR抛物线": ("overlay", _psar),
+    "Darvas箱型": ("overlay", _darvas),
+    "支撑压力": ("overlay", _sr),
+    "FIBO回撤": ("overlay", _fib),
+    "ANTS-MVP动能": ("subplot", _mvp),
 }
 
 FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0]
