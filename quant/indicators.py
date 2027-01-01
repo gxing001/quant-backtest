@@ -157,3 +157,57 @@ def crossover(a: pd.Series, b) -> pd.Series:
 def crossunder(a: pd.Series, b) -> pd.Series:
     b = b if isinstance(b, pd.Series) else pd.Series(b, index=a.index, dtype=float)
     return (a < b) & (a.shift(1) >= b.shift(1))
+
+
+def vegas_tunnel(close: pd.Series, filter_n: int = 12,
+                 short1: int = 144, short2: int = 169,
+                 long1: int = 576, long2: int = 676):
+    """VEGAS 隧道（詩魂 BBKD V11 默认参数）：过滤线 EMA12 +
+    短隧道 EMA144/169 + 长隧道 EMA576/676。数据不足时长隧道为 NaN。"""
+    return (ema(close, filter_n), ema(close, short1), ema(close, short2),
+            ema(close, long1), ema(close, long2))
+
+
+def psar(df: pd.DataFrame, step: float = 0.02, max_step: float = 0.2):
+    """抛物线 SAR（全能K线 V11）。返回 (sar, bullish) 两个 Series。"""
+    high = df["high"].to_numpy(dtype=float)
+    low = df["low"].to_numpy(dtype=float)
+    close = df["close"].to_numpy(dtype=float)
+    n = len(df)
+    sar = np.full(n, np.nan)
+    bull = np.zeros(n, dtype=bool)
+    if n < 2:
+        return pd.Series(sar, index=df.index), pd.Series(bull, index=df.index)
+    is_bull = close[1] > close[0]
+    cur = low[0] if is_bull else high[0]
+    ep = high[0] if is_bull else low[0]
+    af = step
+    for i in range(1, n):
+        cur = cur + af * (ep - cur)
+        if is_bull:
+            if low[i] < cur:
+                is_bull, cur, ep, af = False, ep, low[i], step
+            elif high[i] > ep:
+                ep, af = high[i], min(af + step, max_step)
+        else:
+            if high[i] > cur:
+                is_bull, cur, ep, af = True, ep, high[i], step
+            elif low[i] < ep:
+                ep, af = low[i], min(af + step, max_step)
+        sar[i] = cur
+        bull[i] = is_bull
+    return pd.Series(sar, index=df.index), pd.Series(bull, index=df.index)
+
+
+def bbkd(df: pd.DataFrame, bb_n: int = 20, bb_mult: float = 2.0,
+         kd_n: int = 9, k_smooth: int = 3, d_smooth: int = 3):
+    """BBKD（詩魂 BBKD V11）：布林(20,2) + KD(9,3,3) 组合读数。
+
+    返回 dict：布林三轨、K/D/J、以及多头状态 bbkd_bull
+    （收盘在中轨与上轨之间 且 K>D 且 K<80 未超买）。
+    """
+    up, mid, lo = bollinger(df["close"], bb_n, bb_mult)
+    k, d, j = stochastic(df, kd_n, k_smooth, d_smooth)
+    bull = (df["close"] > mid) & (df["close"] < up) & (k > d) & (k < 80)
+    return {"bb_up": up, "bb_mid": mid, "bb_lo": lo,
+            "k": k, "d": d, "j": j, "bbkd_bull": bull.fillna(False)}

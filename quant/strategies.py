@@ -230,3 +230,65 @@ SPECIAL_STRATEGIES = {
                                             "止盈%": (5.0, 1.0, 50.0, 0.5),
                                             "最大加仓次数": (5, 0, 10, 1)}),
 }
+
+
+def six_score(df, p):
+    """六指标打分（长桥模拟盘同款逻辑）：硬门槛 + 打分。
+
+    硬门槛：价>MA20>MA50、RSI 在区间内、突破20日高或回踩MA20。
+    打分（各1分）：MACD多头、BBKD多头、VEGAS站上短隧道、
+    成交量配合（突破放量/回踩缩量）、SAR多头、ICT（BOS/FVG/扫单/订单块）。
+    达到买入分买入；跌破MA20或SAR翻空卖出。
+    """
+    close = df["close"]
+    ma20, ma50 = ind.sma(close, 20), ind.sma(close, 50)
+    r = ind.rsi(close, 14)
+    dif, dea, hist = ind.macd(close, 12, 26, 9)
+    bb = ind.bbkd(df)
+    _, e144, e169, _, _ = ind.vegas_tunnel(close)
+    _, sar_bull = ind.psar(df)
+    hi20 = df["high"].shift(1).rolling(20).max()
+    vol_ratio = df["volume"] / df["volume"].shift(1).rolling(20).mean()
+    breakout = close > hi20
+    pullback = close <= ma20 * 1.02
+
+    ict_hit = pd.Series(False, index=df.index)
+    try:
+        res = ict.analyze(df, swing=5)
+        for ev in res["structure"]:
+            if ev["kind"] in ("BOS", "MSS") and ev["direction"] == "bullish":
+                ict_hit.iloc[ev["idx"]] = True
+        for z in res["fvg"] + res["order_blocks"]:
+            if z["direction"] == "bullish":
+                ict_hit.iloc[z["idx"]:z["idx"] + 5] = True
+        for s in res["sweeps"]:
+            if s["kind"] in ("SSL", "EQL"):
+                ict_hit.iloc[s["idx"]] = True
+    except Exception:
+        pass
+
+    score = (
+        ((dif > dea) & (hist > 0)).astype(int)
+        + bb["bbkd_bull"].astype(int)
+        + ((close > e169) & (e144 > e169 * 0.98)).astype(int)
+        + (((breakout) & (vol_ratio >= 1.2))
+           | ((~breakout) & (vol_ratio <= 1.0))).astype(int)
+        + sar_bull.astype(int)
+        + ict_hit.astype(int)
+    )
+    gate = (close > ma20) & (ma20 > ma50) & (r >= p["RSI下限"]) \
+        & (r <= p["RSI上限"]) & (breakout | pullback)
+    buy = gate & (score >= p["买入打分"])
+    sell = (close < ma20) | (~sar_bull & sar_bull.shift(1).fillna(False))
+    overlays = {"MA20": ma20, "MA50": ma50,
+                "VEGAS144": e144, "VEGAS169": e169}
+    subplots = {"MACD": {"DIF": dif, "DEA": dea, "柱": hist},
+                "RSI": {"RSI": r},
+                "KDJ": {"K": bb["k"], "D": bb["d"], "J": bb["j"]},
+                "打分": {"score": score.astype(float)}}
+    return buy.fillna(False), sell.fillna(False), overlays, subplots
+
+
+STRATEGIES["六指标打分(MACD/BBKD/VEGAS/量/SAR/ICT)"] = (six_score, {
+    "买入打分": (3, 1, 6, 1), "RSI下限": (45, 0, 60, 1),
+    "RSI上限": (72, 55, 95, 1)})
