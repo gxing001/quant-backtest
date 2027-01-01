@@ -211,3 +211,69 @@ def bbkd(df: pd.DataFrame, bb_n: int = 20, bb_mult: float = 2.0,
     bull = (df["close"] > mid) & (df["close"] < up) & (k > d) & (k < 80)
     return {"bb_up": up, "bb_mid": mid, "bb_lo": lo,
             "k": k, "d": d, "j": j, "bbkd_bull": bull.fillna(False)}
+
+
+def candle_patterns(df: pd.DataFrame):
+    """单根K线形态（酒田K线 V23）：十字/蜻蜓/锤子/吊人/流星/长阳长阴。
+
+    按实体与影线比例判定，返回 dict of bool Series。
+    """
+    o, h, l, c = df["open"], df["high"], df["low"], df["close"]
+    body = (c - o).abs()
+    rng = (h - l).replace(0, np.nan)
+    upper = h - np.maximum(o, c)
+    lower = np.minimum(o, c) - l
+    atr14 = atr(df, 14)
+    return {
+        "doji": (body <= 0.1 * rng).fillna(False),
+        "dragonfly": ((lower >= 2 * body) & (upper <= 0.1 * rng)
+                      & (body <= 0.2 * rng)).fillna(False),
+        "hammer": ((lower >= 2 * body) & (upper <= 0.2 * rng)
+                   & (c > o)).fillna(False),
+        "hanging_man": ((lower >= 2 * body) & (upper <= 0.2 * rng)
+                        & (c < o)).fillna(False),
+        "shooting_star": ((upper >= 2 * body) & (lower <= 0.2 * rng)
+                          & (c < o)).fillna(False),
+        "long_bull": ((c - o) >= 1.5 * atr14).fillna(False),
+        "long_bear": ((o - c) >= 1.5 * atr14).fillna(False),
+    }
+
+
+def darvas_box(df: pd.DataFrame, size: int = 5):
+    """Darvas 箱型（酒田 V23，箱子规模5）：近 size 根高低点成箱，
+    收盘突破箱顶为 breakout，跌破箱底为 breakdown。"""
+    top = df["high"].shift(1).rolling(size).max()
+    bottom = df["low"].shift(1).rolling(size).min()
+    return {"box_top": top, "box_bottom": bottom,
+            "breakout": (df["close"] > top).fillna(False),
+            "breakdown": (df["close"] < bottom).fillna(False)}
+
+
+def fib_levels(df: pd.DataFrame, lookback: int = 60):
+    """FIBO 回撤位（酒田 V23 倍率）：以近 lookback 根高低点为区间。"""
+    hi = df["high"].rolling(lookback).max()
+    lo = df["low"].rolling(lookback).min()
+    ratios = [0.236, 0.382, 0.5, 0.618, 0.764]
+    return {f"fib_{r}": hi - (hi - lo) * r for r in ratios}
+
+
+def support_resistance(df: pd.DataFrame, period: int = 15):
+    """水平支撑/压力（酒田 V23 周期15）：近 period 根最低/最高。"""
+    return (df["low"].shift(1).rolling(period).min(),
+            df["high"].shift(1).rolling(period).max())
+
+
+def ants_mvp(df: pd.DataFrame, days: int = 10, mom_ratio: float = 0.8,
+             price_pct: float = 20.0, vol_pct: float = 20.0):
+    """ANTS-MVP 动能（酒田 V23 默认）：观测期内涨幅与放量同时达标。
+
+    momentum: days 日涨幅 >= price_pct% 且量比 >= 1+vol_pct/100；
+    strength: 涨幅占门槛比例（封顶1）。
+    """
+    ret = df["close"].pct_change(days) * 100
+    vol_ratio = df["volume"] / df["volume"].shift(days).rolling(days).mean()
+    price_ok = ret >= price_pct * mom_ratio
+    vol_ok = vol_ratio >= 1 + vol_pct / 100 * mom_ratio
+    return {"ret_pct": ret, "vol_ratio": vol_ratio,
+            "momentum": (price_ok & vol_ok).fillna(False),
+            "strength": (ret / price_pct).clip(0, 1)}

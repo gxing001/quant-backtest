@@ -47,3 +47,17 @@ def test_six_score_strategy_runs():
     buy, sell, overlays, subplots = func(df, {k: v[0] for k, v in spec.items()})
     assert len(buy) == len(df) and len(sell) == len(df)
     assert "打分" in subplots
+
+
+def test_candle_patterns_and_box():
+    df = make_df()
+    pats = ind.candle_patterns(df)
+    assert set(pats) >= {"doji", "hammer", "shooting_star", "long_bull"}
+    box = ind.darvas_box(df)
+    assert len(box["box_top"]) == len(df)
+    fib = ind.fib_levels(df)
+    assert "fib_0.618" in fib
+    sup, res = ind.support_resistance(df)
+    assert len(sup) == len(df) and len(res) == len(df)
+    mvp = ind.ants_mvp(df)
+    assert mvp["momentum"].dtype == bool
